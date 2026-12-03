@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after } from "node:test";
 
 import { openGeminiContent, type GeminiSetup } from "./adapter";
+
+// Some tests here wait on AbortSignal.timeout, whose timer does not keep the
+// Node.js event loop alive on its own under Node 20. In a clean CI process
+// nothing else holds the loop open, so the runner cancels those tests as
+// "pending" even though nothing failed. Keep the loop alive until every
+// test in this file has finished.
+const keepAlive = setInterval(() => undefined, 250);
+after(() => clearInterval(keepAlive));
 
 const setup: GeminiSetup = { apiKey: "test-key", model: "gemini-old-model" };
 
