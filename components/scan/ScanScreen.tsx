@@ -22,7 +22,7 @@ import { getDb } from "@/lib/db";
 import { shownPages } from "@/lib/demo";
 import { saveReadingChoice } from "@/lib/notebook";
 import { OFFLINE_CLOUD_OCR, onlineServerSnapshot, onlineSnapshot, subscribeOnline } from "@/lib/offline";
-import { kickOcrQueue } from "@/lib/ocr/queue";
+import { kickOcrQueue, requeuePageForReading } from "@/lib/ocr/queue";
 import { saveScanBatch } from "@/lib/scan/save-batch";
 
 type Step = "capture" | "place" | "consent";
@@ -337,8 +337,7 @@ export function ScanScreen() {
   }
 
   async function retryStored(id: string) {
-    await getDb().notePages.update(id, { ocrStatus: "queued", ocrError: "" });
-    kickOcrQueue();
+    await requeuePageForReading(id);
     router.push(`/review/${id}`);
   }
 

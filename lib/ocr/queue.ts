@@ -79,6 +79,18 @@ export function kickOcrQueue() {
   void pump();
 }
 
+/**
+ * Send one saved page back through the reader. This is the one re-read
+ * path — the review screen's retry, the scan screen's retry and the
+ * library's "read this page again" all call it, so a re-read always means
+ * the same thing: the page is queued afresh, its old message is cleared,
+ * and the queue picks it up and replaces the saved reading in place.
+ */
+export async function requeuePageForReading(id: string) {
+  await getDb().notePages.update(id, { ocrStatus: "queued", ocrError: "" });
+  kickOcrQueue();
+}
+
 async function pump() {
   if (pumping) {
     again = true;

@@ -23,6 +23,8 @@ import {
   subjectTopics,
   topicPages,
 } from "@/lib/library";
+import { libraryPageWarning } from "@/lib/ocr/quality";
+import { requeuePageForReading } from "@/lib/ocr/queue";
 import { isNotebookError, useNotebook } from "@/lib/use-notebook";
 
 export function LibraryScreen() {
@@ -304,6 +306,8 @@ function PageGrid({ subject, topic, pages }: { subject: Subject; topic: Topic; p
 function PageRead({ subject, topic, page }: { subject: Subject; topic: Topic; page: NotePage }) {
   const router = useRouter();
   const [remove, setRemove] = useState(false);
+  const warning = libraryPageWarning(page);
+  const rereading = page.ocrStatus === "queued" || page.ocrStatus === "reading";
   return (
     <section className="mt-6">
       <Button href={`/library/${subject.id}/${topic.id}`} variant="secondary">
@@ -313,6 +317,21 @@ function PageRead({ subject, topic, page }: { subject: Subject; topic: Topic; pa
         <h2 className="nw-display text-[clamp(28px,6vw,48px)] text-ink">{subject.name}</h2>
         <Chip status={page.status} />
       </div>
+      {warning ? (
+        <div className="mt-6 border-2 border-ink bg-yellow px-3 py-3 text-ink" role="alert">
+          <p>{warning}</p>
+          <div className="mt-3">
+            <Button type="button" variant="secondary" onClick={() => void requeuePageForReading(page.id)}>
+              Read this page again
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {rereading ? (
+        <p className="nw-mono mt-6 text-[12px] text-ink" aria-live="polite">
+          Reading this page again…
+        </p>
+      ) : null}
       <div className="mt-6 grid items-start gap-6 md:grid-cols-2">
         <PageImage blob={page.imageBlob} label={`${subject.name} ${topic.name}`} />
         <SpokenText pageId={page.id} text={page.text} />

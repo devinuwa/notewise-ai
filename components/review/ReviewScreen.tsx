@@ -7,9 +7,9 @@ import { PixelLoader } from "@/components/ui/PixelLoader";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { PageImage } from "@/components/review/PageImage";
 import { StudyBrainLoader } from "@/components/library/NoteSearch";
-import { getDb, type NotePage, type Subject, type Topic } from "@/lib/db";
+import type { NotePage, Subject, Topic } from "@/lib/db";
 import type { FlaggedWord } from "@/lib/ocr/types";
-import { kickOcrQueue } from "@/lib/ocr/queue";
+import { requeuePageForReading } from "@/lib/ocr/queue";
 import { setSessionBusy } from "@/lib/pwa/session-busy";
 import {
   asFlags,
@@ -152,8 +152,7 @@ function ReadProgress({
   const caption = page.ocrStatus === "queued" ? "Queued" : page.ocrStatus === "reading" ? "Reading" : "Could not read";
 
   async function retry() {
-    await getDb().notePages.update(page.id, { ocrStatus: "queued", ocrError: "" });
-    kickOcrQueue();
+    await requeuePageForReading(page.id);
   }
 
   return (

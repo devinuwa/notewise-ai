@@ -71,3 +71,19 @@ export function storedPageWarning(page: { ocrStatus?: string; ocrError?: string;
   if (page.ocrError) return null;
   return readingProblem(page.text);
 }
+
+/**
+ * The warning the library's page view shows for a saved page, or null.
+ * The library is where a finished page is actually read, yet it never
+ * looked at the warning the rest of the app had already worked out — so a
+ * page saved by the broken build sat there looking clean. The warning can
+ * already be on the page: a fresh suspicious reading carries it, and
+ * recoverInterrupted stamps it onto stored pages when the app opens. A
+ * page can also be opened before either has happened, so the stored-page
+ * check runs here too. Either way it is the one warning from
+ * readingProblem; the library does not judge the text by a second rule.
+ */
+export function libraryPageWarning(page: { ocrStatus?: string; ocrError?: string; text: string }): string | null {
+  if (page.ocrError === SHORT_READING_WARNING) return SHORT_READING_WARNING;
+  return storedPageWarning(page);
+}

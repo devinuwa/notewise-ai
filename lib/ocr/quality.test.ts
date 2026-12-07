@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   cacheKeyFor,
   isReusableCacheEntry,
+  libraryPageWarning,
   readingProblem,
   SHORT_READING_WARNING,
   storedPageWarning,
@@ -74,6 +75,33 @@ test("stored pages that need no warning are left alone", () => {
   assert.equal(storedPageWarning({ ocrStatus: "queued", text: "" }), null);
   assert.equal(storedPageWarning({ ocrStatus: "reading", text: "" }), null);
   assert.equal(storedPageWarning({ ocrStatus: "error", text: "" }), null);
+});
+
+test("the library view warns on a stored fragment, whether the warning is stamped on it or not", () => {
+  // Saved by the broken build and not yet stamped: the check runs on the spot.
+  assert.equal(libraryPageWarning({ ocrStatus: "ready", text: FRAGMENT }), SHORT_READING_WARNING);
+  // recoverInterrupted has already stamped the warning onto the page.
+  assert.equal(
+    libraryPageWarning({ ocrStatus: "ready", ocrError: SHORT_READING_WARNING, text: FRAGMENT }),
+    SHORT_READING_WARNING,
+  );
+  // A fresh suspicious reading carries the warning the same way.
+  assert.equal(
+    libraryPageWarning({ ocrStatus: "ready", ocrError: SHORT_READING_WARNING, text: FULL_PAGE }),
+    SHORT_READING_WARNING,
+  );
+});
+
+test("the library view stays quiet on a whole page and on unrelated states", () => {
+  assert.equal(libraryPageWarning({ ocrStatus: "ready", text: FULL_PAGE }), null);
+  // A failed reading has its own message; the library adds no second one.
+  assert.equal(
+    libraryPageWarning({ ocrStatus: "error", ocrError: "This page could not be read. The photo is still saved.", text: "" }),
+    null,
+  );
+  // Still being read: nothing to warn about yet.
+  assert.equal(libraryPageWarning({ ocrStatus: "queued", text: "" }), null);
+  assert.equal(libraryPageWarning({ ocrStatus: "reading", text: "" }), null);
 });
 
 test("a long page that continues on the next page is not flagged for missing punctuation", () => {
