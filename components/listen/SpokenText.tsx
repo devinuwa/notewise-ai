@@ -3,11 +3,16 @@
 import { useEffect, useRef } from "react";
 import { useListen } from "@/components/listen/ListenProvider";
 
+/** Reading text joins broken lines with spaces, so compare with whitespace folded. */
+function folded(value: string) {
+  return value.replace(/\s+/g, " ").trim();
+}
+
 export function SpokenText({ pageId, text }: { pageId: string; text: string }) {
   const { cues, index } = useListen();
   const ref = useRef<HTMLParagraphElement>(null);
   const cue = cues[index];
-  const active = Boolean(cue && cue.pageId === pageId && text.slice(cue.start, cue.end) === cue.text);
+  const active = Boolean(cue && cue.pageId === pageId && folded(text.slice(cue.start, cue.end)) === folded(cue.text));
   const mark = active && cue ? cue : null;
 
   useEffect(() => {

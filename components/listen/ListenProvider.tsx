@@ -4,9 +4,15 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import type { ListenCue } from "@/lib/listen/cues";
 import { isSpeechRate, type SpeechRate } from "@/lib/listen/rates";
-import { speakSentence, stopSpeaking } from "@/lib/listen/speak";
-import { getVoiceSnapshot, preferredVoice, subscribeVoices } from "@/lib/listen/voices";
+import { speakFrom, stopSpeaking } from "@/lib/listen/speak";
+import { getVoiceSnapshot, preferredVoice, subscribeVoices, voiceForLanguageTags } from "@/lib/listen/voices";
 import { saveListenPrefs } from "@/lib/notebook";
+import {
+  speechLangForTutor,
+  TUTOR_LANGUAGE_VOICE_TAGS,
+  tutorLanguageOrDefault,
+  type TutorLanguage,
+} from "@/lib/tutor/languages";
 import { isNotebookError, useNotebook } from "@/lib/use-notebook";
 
 type Status = "idle" | "playing" | "paused";
@@ -17,8 +23,10 @@ type ListenApi = {
   status: Status;
   rate: SpeechRate;
   voiceURI: string;
+  language: TutorLanguage;
   error: string;
-  start: (cues: ListenCue[]) => void;
+  start: (cues: ListenCue[], language?: TutorLanguage) => void;
+  chooseLanguage: (language: TutorLanguage) => void;
   toggle: () => void;
   previous: () => void;
   next: () => void;
@@ -42,55 +50,77 @@ export function ListenProvider({ children }: { children: React.ReactNode }) {
   const settings = notebook && !isNotebookError(notebook) ? notebook.settings : null;
   const savedRate = settings && isSpeechRate(settings.speechRate) ? settings.speechRate : 1;
   const savedVoice = settings?.voiceURI ?? "";
+  const savedLanguage = tutorLanguageOrDefault(settings?.listenLanguage);
 
   const [cues, setCues] = useState<ListenCue[]>([]);
   const [index, setIndex] = useState(0);
   const [status, setStatus] = useState<Status>("idle");
   const [ratePick, setRatePick] = useState<SpeechRate | null>(null);
   const [voicePick, setVoicePick] = useState<string | null>(null);
+  const [sessionLanguage, setSessionLanguage] = useState<TutorLanguage | null>(null);
   const [error, setError] = useState("");
 
   const rate = ratePick ?? savedRate;
   const voiceURI = voicePick ?? savedVoice;
+  const language = sessionLanguage ?? savedLanguage;
 
   const cuesRef = useRef(cues);
   const indexRef = useRef(0);
   const statusRef = useRef<Status>("idle");
   const rateRef = useRef(rate);
   const voiceRef = useRef(voiceURI);
+  const languageRef = useRef(language);
   const finishedRef = useRef(false);
   const pathRef = useRef(pathname);
   const waitRef = useRef<(() => void) | null>(null);
 
-  cuesRef.current = cues;
-  statusRef.current = status;
-  rateRef.current = rate;
-  voiceRef.current = voiceURI;
+  // Keep the refs the speech callbacks read in step with the latest picks.
+  useEffect(() => {
+    cuesRef.current = cues;
+    statusRef.current = status;
+    rateRef.current = rate;
+    voiceRef.current = voiceURI;
+    languageRef.current = language;
+  });
 
   function clearWait() {
     waitRef.current?.();
     waitRef.current = null;
   }
 
-  function resolvedVoice() {
-    return preferredVoice(getVoiceSnapshot().voices, voiceRef.current)?.voiceURI ?? "";
+  /**
+   * Pick how the current language is spoken. English uses the saved voice, or
+   * the friendliest English voice. Another language uses a voice that speaks
+   * it when the phone has one; when it does not, no voice is named and the
+   * utterance carries the language tag, so the phone's speech engine can
+   * still try that language instead of failing or reading it as English.
+   */
+  function resolvedSpeech() {
+    const voices = getVoiceSnapshot().voices;
+    const current = languageRef.current;
+    if (current === "en") {
+      const voice = preferredVoice(voices, voiceRef.current);
+      return { voiceURI: voice?.voiceURI ?? "", lang: voice?.lang ?? "en-NG" };
+    }
+    const matched = voiceForLanguageTags(voices, TUTOR_LANGUAGE_VOICE_TAGS[current], voiceRef.current);
+    if (matched) return { voiceURI: matched.voiceURI, lang: matched.lang };
+    return { voiceURI: "", lang: speechLangForTutor(current) };
   }
 
-  function speakCurrent() {
-    const cue = cuesRef.current[indexRef.current];
-    if (!cue) return;
-    speakSentence(cue.text, rateRef.current, resolvedVoice(), {
+  function speakQueue() {
+    const list = cuesRef.current;
+    if (list.length === 0) return;
+    const { voiceURI: speechVoice, lang } = resolvedSpeech();
+    const requests = list.map((cue) => ({ text: cue.text, rate: rateRef.current, voiceURI: speechVoice, lang }));
+    speakFrom(requests, indexRef.current, {
+      onIndex: (next) => {
+        indexRef.current = next;
+        setIndex(next);
+      },
       onDone: () => {
-        const nextIndex = indexRef.current + 1;
-        if (nextIndex >= cuesRef.current.length) {
-          finishedRef.current = true;
-          statusRef.current = "paused";
-          setStatus("paused");
-          return;
-        }
-        indexRef.current = nextIndex;
-        setIndex(nextIndex);
-        speakCurrent();
+        finishedRef.current = true;
+        statusRef.current = "paused";
+        setStatus("paused");
       },
       onError: (message) => {
         statusRef.current = "paused";
@@ -112,7 +142,7 @@ export function ListenProvider({ children }: { children: React.ReactNode }) {
     if (cuesRef.current.length === 0) return;
     clearWait();
     const snap = getVoiceSnapshot();
-    if (!snap.supported || (snap.settled && snap.voices.length === 0)) {
+    if (!snap.supported) {
       statusRef.current = "paused";
       setStatus("paused");
       return;
@@ -126,27 +156,32 @@ export function ListenProvider({ children }: { children: React.ReactNode }) {
     statusRef.current = "playing";
     setStatus("playing");
     if (!snap.settled && snap.voices.length === 0) {
+      // The voice list often arrives a moment late. Wait for it so the
+      // friendliest voice can be picked, then speak either way — with no
+      // named voice the language tag still lets the phone try.
       waitRef.current = subscribeVoices(() => {
         const next = getVoiceSnapshot();
         if (!next.settled && next.voices.length === 0) return;
         clearWait();
         if (statusRef.current !== "playing") return;
-        if (next.voices.length === 0 || !next.supported) {
+        if (!next.supported) {
           statusRef.current = "paused";
           setStatus("paused");
           return;
         }
-        speakCurrent();
+        speakQueue();
       });
       return;
     }
-    speakCurrent();
+    speakQueue();
   }
 
-  function start(next: ListenCue[]) {
+  function start(next: ListenCue[], nextLanguage?: TutorLanguage) {
     stopSpeaking();
     clearWait();
     finishedRef.current = false;
+    setSessionLanguage(nextLanguage ?? null);
+    if (nextLanguage) languageRef.current = nextLanguage;
     cuesRef.current = next;
     indexRef.current = 0;
     setCues(next);
@@ -167,7 +202,7 @@ export function ListenProvider({ children }: { children: React.ReactNode }) {
     finishedRef.current = false;
     indexRef.current = clamped;
     setIndex(clamped);
-    if (statusRef.current === "playing") speakCurrent();
+    if (statusRef.current === "playing") speakQueue();
     else stopSpeaking();
   }
 
@@ -175,20 +210,28 @@ export function ListenProvider({ children }: { children: React.ReactNode }) {
     rateRef.current = next;
     setRatePick(next);
     void saveListenPrefs({ speechRate: next });
-    if (statusRef.current === "playing") speakCurrent();
+    if (statusRef.current === "playing") speakQueue();
   }
 
   function chooseVoice(next: string) {
     voiceRef.current = next;
     setVoicePick(next);
     void saveListenPrefs({ voiceURI: next });
-    if (statusRef.current === "playing") speakCurrent();
+    if (statusRef.current === "playing") speakQueue();
+  }
+
+  function chooseLanguage(next: TutorLanguage) {
+    languageRef.current = next;
+    setSessionLanguage(next);
+    void saveListenPrefs({ listenLanguage: next });
+    if (statusRef.current === "playing") speakQueue();
   }
 
   function close() {
     clearWait();
     finishedRef.current = false;
     stopSpeaking();
+    setSessionLanguage(null);
     cuesRef.current = [];
     indexRef.current = 0;
     statusRef.current = "idle";
@@ -301,8 +344,10 @@ export function ListenProvider({ children }: { children: React.ReactNode }) {
     status,
     rate,
     voiceURI,
+    language,
     error,
     start,
+    chooseLanguage,
     toggle: () => {
       if (statusRef.current === "playing") pause();
       else playFromHere();

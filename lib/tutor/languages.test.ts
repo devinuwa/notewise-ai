@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   recognitionLangForTutor,
+  speechLangForTutor,
   tutorLanguageInstruction,
   TUTOR_LANGUAGE_LABELS,
   TUTOR_LANGUAGE_VOICE_TAGS,
@@ -13,6 +14,14 @@ test("recognition locales map to Nigerian BCP-47 tags", () => {
   assert.equal(recognitionLangForTutor("yo"), "yo-NG");
   assert.equal(recognitionLangForTutor("ig"), "ig-NG");
   assert.equal(recognitionLangForTutor("pcm"), "en-NG");
+});
+
+test("speech locales give every offered language a full BCP-47 tag", () => {
+  assert.equal(speechLangForTutor("en"), "en-NG");
+  assert.equal(speechLangForTutor("ha"), "ha-NG");
+  assert.equal(speechLangForTutor("yo"), "yo-NG");
+  assert.equal(speechLangForTutor("ig"), "ig-NG");
+  assert.equal(speechLangForTutor("pcm"), "en-NG");
 });
 
 test("Pidgin may use English voices; other local languages do not", () => {

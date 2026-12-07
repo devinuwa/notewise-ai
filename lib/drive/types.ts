@@ -45,6 +45,7 @@ export type NoteWiseManifest = {
     voiceURI?: string;
     speechRate?: number;
     tutorLanguage?: string;
+    listenLanguage?: string;
   } | null;
   subjects: { id: string; name: string; color: string; createdAt: number }[];
   topics: { id: string; subjectId: string; name: string; createdAt: number }[];

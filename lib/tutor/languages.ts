@@ -1,4 +1,4 @@
-/** Tutor explanation languages. Speech only when the browser lists a matching voice. */
+/** Tutor explanation languages. Speech prefers a matching voice, and falls back to the device speech engine by language tag when none is installed. */
 
 export const TUTOR_LANGUAGES = ["en", "ha", "yo", "ig", "pcm"] as const;
 
@@ -36,8 +36,13 @@ export const TUTOR_LANGUAGE_VOICE_TAGS: Record<TutorLanguage, string[]> = {
   pcm: ["pcm", "en-NG", "en"],
 };
 
-/** SpeechRecognition `lang` for Live Tutor listening. */
-export function recognitionLangForTutor(language: TutorLanguage): string {
+/**
+ * Full BCP-47 locale for this language, used both to ask the device speech
+ * engine to speak it (utterance.lang, when no named voice matches) and as the
+ * SpeechRecognition `lang` for Live Tutor listening.
+ * Nigerian Pidgin has no engine locale; en-NG is the practical one in Nigeria.
+ */
+export function speechLangForTutor(language: TutorLanguage): string {
   switch (language) {
     case "ha":
       return "ha-NG";
@@ -46,11 +51,15 @@ export function recognitionLangForTutor(language: TutorLanguage): string {
     case "ig":
       return "ig-NG";
     case "pcm":
-      // Chrome rarely exposes pcm; en-NG is the practical listening locale in Nigeria.
       return "en-NG";
     default:
       return "en-NG";
   }
+}
+
+/** SpeechRecognition `lang` for Live Tutor listening. */
+export function recognitionLangForTutor(language: TutorLanguage): string {
+  return speechLangForTutor(language);
 }
 
 export function isTutorLanguage(value: unknown): value is TutorLanguage {
@@ -86,5 +95,5 @@ export function noVoiceForLanguageMessage(language: TutorLanguage) {
   const label = TUTOR_LANGUAGE_LABELS[language];
   const english = TUTOR_LANGUAGE_NAMES_EN[language];
   const shown = label === english ? label : `${label} (${english})`;
-  return `This device has no ${shown} speaking voice. You can still read the answer. Listen stays off for ${label} until a matching voice is installed.`;
+  return `This device has no ${shown} speaking voice installed. Listen will still try to read with the phone's own speech, so the words may not sound right.`;
 }

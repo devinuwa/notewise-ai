@@ -28,8 +28,8 @@ import { getVoiceSnapshot, voiceForLanguageTags } from "@/lib/listen/voices";
 import { OFFLINE_TUTOR, onlineServerSnapshot, onlineSnapshot, subscribeOnline } from "@/lib/offline";
 import { search } from "@/lib/rag/search";
 import {
-  noVoiceForLanguageMessage,
   recognitionLangForTutor,
+  speechLangForTutor,
   TUTOR_LANGUAGE_LABELS,
   TUTOR_LANGUAGE_VOICE_TAGS,
   tutorLanguageOrDefault,
@@ -147,11 +147,10 @@ export function LiveTutorScreen() {
         TUTOR_LANGUAGE_VOICE_TAGS[language],
         settings?.voiceURI,
       );
-      speakOkRef.current = Boolean(matched);
-      speaker.setVoice(rate, matched?.voiceURI ?? "");
-      if (!matched && live) {
-        setError(noVoiceForLanguageMessage(language));
-      }
+      // Speech is attempted even with no matching voice: the speaker then
+      // carries the language tag and the phone's engine tries that language.
+      speakOkRef.current = Boolean(window.speechSynthesis);
+      speaker.setVoice(rate, matched?.voiceURI ?? "", speechLangForTutor(language));
 
       const supported = speechRecognitionSupported();
       if (!supported) {
@@ -336,10 +335,10 @@ export function LiveTutorScreen() {
       TUTOR_LANGUAGE_VOICE_TAGS[language],
       settings?.voiceURI,
     );
-    speakOkRef.current = Boolean(matched);
+    speakOkRef.current = Boolean(window.speechSynthesis);
     const rate = settings && isSpeechRate(settings.speechRate) ? settings.speechRate : 1;
-    speakerRef.current?.setVoice(rate, matched?.voiceURI ?? "");
-    setError(matched ? "" : noVoiceForLanguageMessage(language));
+    speakerRef.current?.setVoice(rate, matched?.voiceURI ?? "", speechLangForTutor(language));
+    setError("");
     setSources([]);
     setSourcesOpen(false);
     setCaption(question);

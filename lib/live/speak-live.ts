@@ -1,4 +1,4 @@
-import { preferredVoice, getVoiceSnapshot } from "@/lib/listen/voices";
+import { getVoiceSnapshot } from "@/lib/listen/voices";
 
 type Handlers = {
   onAmplitude: (level: number) => void;
@@ -22,16 +22,19 @@ export class LiveSpeaker {
   private handlers: Handlers;
   private rate: number;
   private voiceURI: string;
+  private lang: string;
 
-  constructor(handlers: Handlers, rate = 1, voiceURI = "") {
+  constructor(handlers: Handlers, rate = 1, voiceURI = "", lang = "en-NG") {
     this.handlers = handlers;
     this.rate = rate;
     this.voiceURI = voiceURI;
+    this.lang = lang;
   }
 
-  setVoice(rate: number, voiceURI: string) {
+  setVoice(rate: number, voiceURI: string, lang = "en-NG") {
     this.rate = rate;
     this.voiceURI = voiceURI;
+    this.lang = lang;
   }
 
   get busy() {
@@ -43,7 +46,7 @@ export class LiveSpeaker {
       const text = sentence.trim();
       if (text) this.queue.push(text);
     }
-    if (!this.speaking) this.pump();
+    if (!this.speaking) this.pump(false);
   }
 
   stop() {
@@ -57,7 +60,7 @@ export class LiveSpeaker {
     this.handlers.onAmplitude(0);
   }
 
-  private pump() {
+  private pump(continued: boolean) {
     const synth = window.speechSynthesis;
     if (!synth) {
       this.handlers.onError("This browser cannot speak yet. Try Chrome on this phone.");
@@ -83,12 +86,17 @@ export class LiveSpeaker {
       if (this.token !== my) return;
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = this.rate;
-      const voice = preferredVoice(getVoiceSnapshot().voices, this.voiceURI);
+      // Only the voice chosen for this language is named. With none, the
+      // utterance carries the language tag so the phone's speech engine can
+      // still try that language instead of reading it as English.
+      const voice = this.voiceURI
+        ? getVoiceSnapshot().voices.find((item) => item.voiceURI === this.voiceURI)
+        : undefined;
       if (voice) {
         utterance.voice = voice;
         utterance.lang = voice.lang;
       } else {
-        utterance.lang = "en-NG";
+        utterance.lang = this.lang;
       }
       utterance.onboundary = () => {
         if (this.token !== my) return;
@@ -96,7 +104,7 @@ export class LiveSpeaker {
       };
       utterance.onend = () => {
         if (this.token !== my) return;
-        this.pump();
+        this.pump(true);
       };
       utterance.onerror = (event) => {
         if (this.token !== my) return;
@@ -113,7 +121,10 @@ export class LiveSpeaker {
       synth.speak(utterance);
     };
 
-    if (synth.speaking || synth.pending) {
+    // A sentence that follows straight on from the last one is spoken at
+    // once, with no cancel in between, so the answer flows. Only a fresh
+    // start cancels whatever was speaking before.
+    if (!continued && (synth.speaking || synth.pending)) {
       synth.cancel();
       this.timer = window.setTimeout(run, 60);
     } else {

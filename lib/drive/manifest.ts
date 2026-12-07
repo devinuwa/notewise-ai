@@ -94,6 +94,7 @@ export async function buildManifest(includePhotos: boolean, photoIds: Record<str
           voiceURI: settings.voiceURI,
           speechRate: settings.speechRate,
           tutorLanguage: settings.tutorLanguage,
+          listenLanguage: settings.listenLanguage,
         }
       : null,
     subjects: await db.subjects.toArray(),

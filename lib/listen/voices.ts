@@ -82,16 +82,33 @@ function langOf(voice: SpeechSynthesisVoice) {
 
 const PREFERRED = ["en-ng", "en-gb", "en-us"];
 
+/**
+ * Friendliness rank for one voice: voices with "Natural" or "Neural" in the
+ * name sound the most like a person, Google voices come next, the rest last.
+ */
+function voiceQuality(voice: SpeechSynthesisVoice) {
+  const name = voice.name.toLowerCase();
+  if (name.includes("natural") || name.includes("neural")) return 0;
+  if (name.includes("google")) return 1;
+  return 2;
+}
+
+function friendliest(candidates: SpeechSynthesisVoice[]) {
+  return [...candidates].sort(
+    (left, right) => voiceQuality(left) - voiceQuality(right) || left.name.localeCompare(right.name),
+  )[0];
+}
+
 export function preferredVoice(voices: SpeechSynthesisVoice[], savedURI?: string) {
   if (savedURI) {
     const saved = voices.find((voice) => voice.voiceURI === savedURI);
     if (saved) return saved;
   }
   for (const lang of PREFERRED) {
-    const match = voices.find((voice) => langOf(voice).startsWith(lang));
+    const match = friendliest(voices.filter((voice) => langOf(voice).startsWith(lang)));
     if (match) return match;
   }
-  return voices.find((voice) => langOf(voice).startsWith("en")) ?? voices[0] ?? null;
+  return friendliest(voices.filter((voice) => langOf(voice).startsWith("en"))) ?? friendliest(voices) ?? null;
 }
 
 /** Only returns a voice whose lang matches one of the BCP-47 prefixes. No silent English fallback. */
@@ -102,7 +119,11 @@ export function voiceForLanguageTags(voices: SpeechSynthesisVoice[], tags: strin
     const saved = voices.find((voice) => voice.voiceURI === savedURI && matches(voice));
     if (saved) return saved;
   }
-  return voices.find(matches) ?? null;
+  for (const prefix of prefixes) {
+    const match = friendliest(voices.filter((voice) => langOf(voice).startsWith(prefix)));
+    if (match) return match;
+  }
+  return null;
 }
 
 export function orderedVoices(voices: SpeechSynthesisVoice[]) {
@@ -113,5 +134,8 @@ export function orderedVoices(voices: SpeechSynthesisVoice[]) {
     if (lang.startsWith("en")) return PREFERRED.length;
     return PREFERRED.length + 1;
   };
-  return [...voices].sort((left, right) => rank(left) - rank(right) || left.name.localeCompare(right.name));
+  return [...voices].sort(
+    (left, right) =>
+      rank(left) - rank(right) || voiceQuality(left) - voiceQuality(right) || left.name.localeCompare(right.name),
+  );
 }

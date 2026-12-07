@@ -89,8 +89,10 @@ export function TutorScreen() {
   const topics = shownTopics(notebook.topics);
   const tutorLanguage = tutorLanguageOrDefault(notebook.settings?.tutorLanguage);
   const listenVoice = voiceForLanguageTags(voices.voices, TUTOR_LANGUAGE_VOICE_TAGS[tutorLanguage]);
-  const canListen = Boolean(listenVoice);
-  const listenHint = canListen ? "" : noVoiceForLanguageMessage(tutorLanguage);
+  // Listening stays available without a matching voice: the reader falls back
+  // to the phone's own speech for the chosen language. The hint only explains that.
+  const canListen = voices.supported;
+  const listenHint = listenVoice ? "" : noVoiceForLanguageMessage(tutorLanguage);
   const pages = shownPages(notebook.pages);
   const chat = messages;
   const busy = phase !== "";
@@ -216,9 +218,7 @@ export function TutorScreen() {
   }
 
   function speak(message: ChatMessage) {
-    if (!canListen || !listenVoice) return;
-    // Prefer the matching language voice over a saved English default.
-    listen.chooseVoice(listenVoice.voiceURI);
+    if (!canListen) return;
     const cues = splitSentences(plainTutorText(message.text)).map((slice) => ({
       pageId: message.sources?.[0]?.pageId ?? "tutor",
       start: slice.start,
@@ -226,7 +226,7 @@ export function TutorScreen() {
       text: slice.text,
       label: "Tutor",
     }));
-    listen.start(cues);
+    listen.start(cues, tutorLanguage);
   }
 
   async function copy(message: ChatMessage) {
@@ -317,7 +317,7 @@ export function TutorScreen() {
           {OFFLINE_TUTOR}
         </p>
       ) : null}
-      {voices.settled && !canListen ? (
+      {voices.settled && !listenVoice && tutorLanguage !== "en" ? (
         <p className="mt-4 border-2 border-ink bg-yellow px-3 py-2 text-sm text-ink" role="status">
           {listenHint}
         </p>
@@ -336,6 +336,7 @@ export function TutorScreen() {
             message={message}
             copied={copiedId === message.id}
             canListen={canListen}
+            hasLanguageVoice={Boolean(listenVoice)}
             listenHint={listenHint}
             onCopy={() => void copy(message)}
             onListen={() => speak(message)}
@@ -453,6 +454,7 @@ function Bubble({
   message,
   copied,
   canListen,
+  hasLanguageVoice,
   listenHint,
   onCopy,
   onListen,
@@ -460,6 +462,7 @@ function Bubble({
   message: ChatMessage;
   copied: boolean;
   canListen: boolean;
+  hasLanguageVoice: boolean;
   listenHint: string;
   onCopy: () => void;
   onListen: () => void;
@@ -503,7 +506,7 @@ function Bubble({
               Listen
             </button>
           </div>
-          {!canListen && listenHint ? (
+          {!hasLanguageVoice && listenHint ? (
             <p className="mt-2 text-sm text-muted">{listenHint}</p>
           ) : null}
         </>

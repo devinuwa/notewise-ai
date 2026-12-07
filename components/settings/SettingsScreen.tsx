@@ -139,6 +139,7 @@ function SettingsBody({ onDelete }: { onDelete: () => void }) {
       <ListenSettings
         rate={isSpeechRate(snapshot.settings?.speechRate) ? snapshot.settings.speechRate : 1}
         voiceURI={snapshot.settings?.voiceURI ?? ""}
+        language={tutorLanguageOrDefault(snapshot.settings?.listenLanguage)}
       />
       <DrivePanel />
       <AccuracyPanel pages={snapshot.pages} />

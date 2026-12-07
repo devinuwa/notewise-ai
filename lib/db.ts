@@ -200,6 +200,8 @@ export interface Settings {
   speechRate?: SpeechRate;
   /** Tutor explanation language (Beta). Default English when unset. */
   tutorLanguage?: TutorLanguage;
+  /** Language Listen reads notes aloud in. Default English when unset. */
+  listenLanguage?: TutorLanguage;
   /** How many Live Tutor visits asked at least one question. */
   liveTutorSessions?: number;
   /** Google Drive folder this app created. Token itself stays in memory only. */

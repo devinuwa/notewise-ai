@@ -81,7 +81,11 @@ export async function saveExamDate(examDate?: number) {
   await db.settings.put(next);
 }
 
-export async function saveListenPrefs(prefs: { voiceURI?: string; speechRate?: SpeechRate }) {
+export async function saveListenPrefs(prefs: {
+  voiceURI?: string;
+  speechRate?: SpeechRate;
+  listenLanguage?: TutorLanguage;
+}) {
   const db = getDb();
   const existing = await db.settings.get("local");
   if (!existing?.name) return;

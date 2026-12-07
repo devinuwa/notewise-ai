@@ -201,6 +201,9 @@ export async function restoreFromDrive(fileId: string, mode: RestoreMode, onCapt
       tutorLanguage:
         existing?.tutorLanguage ??
         (isTutorLanguage(manifest.settings.tutorLanguage) ? manifest.settings.tutorLanguage : undefined),
+      listenLanguage:
+        existing?.listenLanguage ??
+        (isTutorLanguage(manifest.settings.listenLanguage) ? manifest.settings.listenLanguage : undefined),
       driveFolderId: existing?.driveFolderId,
       driveManifestId: fileId,
       liveTutorSessions: existing?.liveTutorSessions,

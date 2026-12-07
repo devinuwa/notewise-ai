@@ -78,7 +78,7 @@ export function MiniPlayer() {
             className="listen-icon is-play"
             aria-label={playing ? "Pause" : "Play"}
             aria-pressed={playing}
-            disabled={!voices.supported || noVoices}
+            disabled={!voices.supported}
             onClick={listen.toggle}
           >
             {playing ? <Pause aria-hidden size={18} strokeWidth={2.4} /> : <Play aria-hidden size={18} strokeWidth={2.4} />}
