@@ -14,7 +14,9 @@ import { useLiveCameraAvailable } from "@/components/scan/useLiveCameraAvailable
 import { isNotebookError, useNotebook } from "@/lib/use-notebook";
 import { newId } from "@/lib/scan/ids";
 import type { PreparedPage } from "@/lib/scan/prepare-image";
-import { workingPhoto } from "@/lib/scan/prepare-image";
+import { prepareFullPage, workingPhoto } from "@/lib/scan/prepare-image";
+import { renderPdfPages } from "@/lib/scan/pdf";
+import { textFromDocx } from "@/lib/scan/docx";
 import { OcrConsentDialog } from "@/components/scan/OcrConsentDialog";
 import { getDb } from "@/lib/db";
 import { shownPages } from "@/lib/demo";
@@ -35,6 +37,24 @@ function isImage(file: File) {
   return /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(file.name);
 }
 
+function isPdf(file: File) {
+  return file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+}
+
+function isDocx(file: File) {
+  return (
+    file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    /\.docx$/i.test(file.name)
+  );
+}
+
+/** A Word document in the batch. Its text is already known, so it needs no reading step. */
+type DocPage = {
+  id: string;
+  name: string;
+  text: string;
+};
+
 function revokePage(page: DraftPage) {
   URL.revokeObjectURL(page.sourceUrl);
   URL.revokeObjectURL(page.previewUrl);
@@ -49,6 +69,7 @@ export function ScanScreen() {
   const galleryInput = useRef<HTMLInputElement>(null);
   const retakeId = useRef<string | null>(null);
   const [pages, setPages] = useState<DraftPage[]>([]);
+  const [docPages, setDocPages] = useState<DocPage[]>([]);
   const [cropQueue, setCropQueue] = useState<CropQueue>({ active: null, pending: [] });
   const [cameraOpen, setCameraOpen] = useState(false);
   const [step, setStep] = useState<Step>("capture");
@@ -77,44 +98,121 @@ export function ScanScreen() {
     return { active: active ?? null, pending };
   }
 
+  /** Prepare one photo full frame, exactly as it was taken. Cropping is a separate, chosen step. */
+  async function prepareDraft(file: File, id: string): Promise<DraftPage> {
+    const working = await workingPhoto(file);
+    try {
+      const prepared = await prepareFullPage(working.url);
+      return {
+        id,
+        sourceUrl: working.url,
+        sourceBlob: working.blob,
+        cropBlob: prepared.cropBlob,
+        imageBlob: prepared.imageBlob,
+        ocrBlob: prepared.ocrBlob,
+        preprocessMs: prepared.preprocessMs,
+        previewUrl: URL.createObjectURL(prepared.imageBlob),
+      };
+    } catch (caught) {
+      URL.revokeObjectURL(working.url);
+      throw caught;
+    }
+  }
+
   async function addFiles(files: File[], replaceId?: string) {
-    const chosen = replaceId ? files.slice(0, 1) : files.filter(isImage);
-    if (files.length > 0 && chosen.length === 0) {
-      setNotice("NoteWise could not use that file. Choose a photo.");
-      return;
-    }
-    const room = replaceId ? chosen.length : PAGE_LIMIT - pages.length - reservedNewPages(cropQueue);
-    const accepted = chosen.slice(0, Math.max(0, room));
-    if (!replaceId && chosen.length > accepted.length) {
-      setNotice("This batch holds 20 pages. The extra photos were left out.");
-    } else if (accepted.length > 0) {
-      setNotice("");
-    }
-    if (accepted.length === 0) {
-      if (!replaceId && pages.length >= PAGE_LIMIT) {
-        setNotice("This batch already has 20 pages. Delete one to add another.");
+    if (replaceId) {
+      // Retaking one page: a single photo, used as it was taken.
+      const file = files[0];
+      if (!file || !isImage(file)) {
+        setNotice("NoteWise could not use that file. Choose a photo.");
+        return;
+      }
+      try {
+        const draft = await prepareDraft(file, replaceId);
+        setPages((current) =>
+          current.map((page) => {
+            if (page.id !== replaceId) return page;
+            revokePage(page);
+            return draft;
+          }),
+        );
+        setNotice("");
+      } catch (caught) {
+        setNotice(caught instanceof Error ? caught.message : "NoteWise could not open that photo.");
       }
       return;
     }
 
-    const jobs: CropJob[] = [];
-    try {
-      for (const file of accepted) {
-        const working = await workingPhoto(file);
-        jobs.push({
-          id: replaceId ?? newId(),
-          sourceBlob: working.blob,
-          sourceUrl: working.url,
-          replaceId,
-          ownsSource: true,
-        });
-      }
-    } catch (caught) {
-      jobs.forEach((job) => URL.revokeObjectURL(job.sourceUrl));
-      setNotice(caught instanceof Error ? caught.message : "NoteWise could not open that photo.");
+    let room = PAGE_LIMIT - pages.length - docPages.length - reservedNewPages(cropQueue);
+    if (files.length > 0 && room <= 0) {
+      setNotice("This batch already has 20 pages. Delete one to add another.");
       return;
     }
-    pushJobs(jobs);
+
+    const drafts: DraftPage[] = [];
+    const docs: DocPage[] = [];
+    const notes: string[] = [];
+    let usedFile = false;
+    try {
+      for (const file of files) {
+        if (isImage(file)) {
+          if (room <= 0) {
+            notes.push("This batch holds 20 pages. The extra files were left out.");
+            break;
+          }
+          drafts.push(await prepareDraft(file, newId()));
+          room -= 1;
+          usedFile = true;
+        } else if (isPdf(file)) {
+          if (room <= 0) {
+            notes.push("This batch holds 20 pages. The extra files were left out.");
+            break;
+          }
+          setNotice("Opening the PDF…");
+          const rendered = await renderPdfPages(file, room);
+          for (const pageFile of rendered.files) {
+            drafts.push(await prepareDraft(pageFile, newId()));
+          }
+          room -= rendered.files.length;
+          usedFile = true;
+          if (rendered.truncated) {
+            notes.push(
+              rendered.files.length > 0
+                ? `This batch holds 20 pages. Only the first ${rendered.files.length} pages of that PDF were added.`
+                : "This batch is full, so that PDF was left out.",
+            );
+          }
+        } else if (isDocx(file)) {
+          if (room <= 0) {
+            notes.push("This batch holds 20 pages. The extra files were left out.");
+            break;
+          }
+          setNotice("Opening the Word document…");
+          const text = await textFromDocx(file);
+          if (!text) {
+            notes.push(`"${file.name}" has no words NoteWise could take out. It was left out.`);
+            continue;
+          }
+          docs.push({ id: newId(), name: file.name, text });
+          room -= 1;
+          usedFile = true;
+        } else {
+          notes.push("NoteWise could not use one of those files. Add photos, a PDF, or a Word document.");
+        }
+      }
+    } catch (caught) {
+      drafts.forEach(revokePage);
+      setNotice(caught instanceof Error ? caught.message : "NoteWise could not open that file.");
+      return;
+    }
+
+    if (drafts.length > 0) setPages((current) => [...current, ...drafts]);
+    if (docs.length > 0) setDocPages((current) => [...current, ...docs]);
+    if (notes.length > 0) {
+      setNotice(notes[0]);
+    } else if (usedFile) {
+      setNotice("");
+    }
   }
 
   function onInput(event: React.ChangeEvent<HTMLInputElement>, replace: boolean) {
@@ -168,6 +266,7 @@ export function ScanScreen() {
           ocrBlob: page.ocrBlob,
           preprocessMs: page.preprocessMs,
         })),
+        texts: docPages.map((doc) => doc.text),
         subjectName,
         topicName,
       });
@@ -176,6 +275,7 @@ export function ScanScreen() {
         current.forEach(revokePage);
         return [];
       });
+      setDocPages([]);
       kickOcrQueue();
       if (firstId) router.push(`/review/${firstId}`);
     } catch (caught) {
@@ -188,6 +288,11 @@ export function ScanScreen() {
 
   async function readHandwriting(subjectName: string, topicName: string) {
     setSaveError("");
+    // Word documents arrive with their text already taken out. Nothing to read, no choice to make.
+    if (pages.length === 0 && docPages.length > 0) {
+      await saveAndOpen(subjectName, topicName);
+      return;
+    }
     try {
       const settings = await getDb().settings.get("local");
       const wantsCloud = (settings?.ocrMode ?? "cloud") === "cloud";
@@ -249,8 +354,10 @@ export function ScanScreen() {
             <SectionHeading before="Point the camera at a" highlight="page" />
           </div>
           <p className="mt-4 max-w-xl text-lg text-ink">
-            Crop each page and choose where it belongs. The photo is stored on this device. Cloud reading sends it
-            to Google AI Studio after you agree. On-device reading stays on this phone and is less accurate.
+            Add photos, a PDF, or a Word document, then choose where it belongs. Each page is used exactly as it
+            is — crop one only if you want to, with the Crop button under the page. Everything is stored on this
+            device. Cloud reading sends photos to Google AI Studio after you agree. On-device reading stays on
+            this phone and is less accurate.
           </p>
           <div className="mt-8 flex max-w-md flex-col gap-3">
             <Button
@@ -264,7 +371,7 @@ export function ScanScreen() {
               Take photo
             </Button>
             <Button type="button" variant="secondary" className="w-full" onClick={() => galleryInput.current?.click()}>
-              Choose from gallery
+              Add photos, a PDF, or a Word document
             </Button>
             {liveCamera ? (
               <Button type="button" variant="secondary" className="w-full" onClick={() => setCameraOpen(true)}>
@@ -288,7 +395,7 @@ export function ScanScreen() {
             tabIndex={-1}
             aria-hidden
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             multiple
             onChange={(event) => onInput(event, false)}
           />
@@ -298,6 +405,10 @@ export function ScanScreen() {
             </p>
           ) : null}
           <div className="mt-8 min-w-0">
+            {pages.length === 0 && docPages.length === 0 ? (
+              <p className="text-base text-ink">No pages yet. Add a photo, a PDF, or a Word document to start this batch.</p>
+            ) : null}
+            {pages.length > 0 ? (
             <BatchStrip
               pages={pages}
               onMove={(index, direction) => {
@@ -335,6 +446,29 @@ export function ScanScreen() {
                 cameraInput.current?.click();
               }}
             />
+            ) : null}
+            {docPages.length > 0 ? (
+              <ul className="mt-4 flex max-w-xl flex-col gap-3">
+                {docPages.map((doc) => (
+                  <li key={doc.id} className="border-2 border-ink bg-paper px-3 py-3 text-ink">
+                    <p className="nw-mono text-[12px]">{doc.name}</p>
+                    <p className="mt-2 text-sm">
+                      {doc.text.slice(0, 160)}
+                      {doc.text.length > 160 ? "…" : ""}
+                    </p>
+                    <div className="mt-3">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => setDocPages((current) => current.filter((item) => item.id !== doc.id))}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
           {failedStored.length > 0 ? (
             <ul className="mt-8 flex max-w-xl flex-col gap-3">
@@ -351,7 +485,12 @@ export function ScanScreen() {
             </ul>
           ) : null}
           <div className="mt-8">
-            <Button type="button" className="w-full sm:w-auto" disabled={pages.length === 0} onClick={() => setStep("place")}>
+            <Button
+              type="button"
+              className="w-full sm:w-auto"
+              disabled={pages.length === 0 && docPages.length === 0}
+              onClick={() => setStep("place")}
+            >
               Where does this belong?
             </Button>
           </div>
@@ -369,7 +508,7 @@ export function ScanScreen() {
           <PlaceStep
             subjects={subjects}
             topics={topics}
-            pageCount={pages.length}
+            pageCount={pages.length + docPages.length}
             error={saveError}
             onBack={() => setStep("capture")}
             onSave={(subjectName, topicName) => void readHandwriting(subjectName, topicName)}

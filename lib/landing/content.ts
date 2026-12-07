@@ -60,7 +60,7 @@ export const HOW_STEPS = [
   {
     n: "01",
     title: "Scan a page",
-    body: "Take a photo or pick from your gallery. Crop close to the writing, then choose a subject and topic.",
+    body: "Take a photo, pick from your gallery, or add a PDF or a Word document. Then choose a subject and topic.",
     image: "/landing/scan.webp",
     alt: "NoteWise Scan screen with Take photo and Choose from gallery buttons",
     width: 390,

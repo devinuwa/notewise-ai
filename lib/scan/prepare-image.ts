@@ -261,6 +261,16 @@ export async function workingPhoto(file: Blob) {
   }
 }
 
+/** Use the whole photo as the page, with no crop. This is the normal path; cropping is a choice. */
+export async function prepareFullPage(sourceUrl: string): Promise<PreparedPage> {
+  const image = await loadImage(sourceUrl);
+  return preparePageImage(
+    sourceUrl,
+    { x: 0, y: 0, width: image.naturalWidth, height: image.naturalHeight },
+    0,
+  );
+}
+
 export async function preparePageImage(sourceUrl: string, pixelCrop: PixelCrop, rotation: number): Promise<PreparedPage> {
   const cropped = await renderCrop(sourceUrl, pixelCrop, rotation);
   const cropBlob = await canvasToJpeg(cropped, 0.92);

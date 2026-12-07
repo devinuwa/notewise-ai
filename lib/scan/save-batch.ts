@@ -14,6 +14,8 @@ function sameName(left: string, right: string) {
 
 export async function saveScanBatch(input: {
   images: BatchImage[];
+  /** Text taken straight from a Word document. It is saved ready to review, with no reading step. */
+  texts?: string[];
   subjectName: string;
   topicName: string;
 }) {
@@ -22,7 +24,8 @@ export async function saveScanBatch(input: {
   if (!subjectName || !topicName) {
     throw new Error("Choose a subject and a topic before reading the handwriting.");
   }
-  if (input.images.length === 0) {
+  const texts = (input.texts ?? []).map((text) => text.trim()).filter((text) => text.length > 0);
+  if (input.images.length === 0 && texts.length === 0) {
     throw new Error("Add a page before reading the handwriting.");
   }
 
@@ -75,6 +78,25 @@ export async function saveScanBatch(input: {
         status: "needs-review",
         createdAt: now + index,
       };
+    });
+    texts.forEach((text, textIndex) => {
+      const id = newId();
+      pageIds.push(id);
+      records.push({
+        id,
+        topicId: topic.id,
+        subjectId: subject.id,
+        imageBlob: new Blob(),
+        preprocessMs: 0,
+        ocrStatus: "ready",
+        ocrBatchId: batchId,
+        rawOcrText: text,
+        text,
+        flaggedWords: [],
+        ocrProvider: "docx-text",
+        status: "needs-review",
+        createdAt: now + input.images.length + textIndex,
+      });
     });
     await db.notePages.bulkAdd(records);
   });

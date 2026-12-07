@@ -104,7 +104,7 @@ export function LiveCamera({
         </div>
       </div>
       <div className="px-4 pb-6 pt-3">
-        <p className="text-center text-sm text-paper">Line the page up inside the frame. You can crop it on the next step.</p>
+        <p className="text-center text-sm text-paper">Line the page up inside the frame. The photo is used as it is — you can crop it later from the batch if you want.</p>
         {error ? (
           <p className="mt-3 border-2 border-ink bg-yellow px-3 py-2 text-sm text-ink" role="alert">
             {error}

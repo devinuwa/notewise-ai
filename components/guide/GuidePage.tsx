@@ -7,15 +7,15 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 const STEPS = [
   {
     title: "Scan",
-    body: "Open Scan. Take a photo or choose from your gallery. Crop close to the writing, pick a subject and topic, then start reading.",
+    body: "Open Scan. Take a photo, choose from your gallery, or add a PDF or a Word document. Pick a subject and topic, then start reading.",
     image: "/landing/scan.webp",
     alt: "Scan screen with photo capture options",
   },
   {
     title: "Crop",
-    body: "Use the crop box and rotate controls so only one page of writing remains. Dark pen on plain paper works best.",
+    body: "Pages are used exactly as they are, so you can skip this. If a photo caught the table or a second page, tap Crop under that page and use the crop box and rotate controls to keep just the page. Dark pen on plain paper works best.",
     image: "/landing/scan.webp",
-    alt: "Scan flow where pages are cropped before reading",
+    alt: "Optional crop tool for a scanned page",
   },
   {
     title: "Review",
@@ -64,7 +64,7 @@ const STEPS = [
 const TIPS = [
   "Use daylight or a bright lamp — avoid a hard shadow across the page.",
   "Hold the phone parallel to the notebook so lines stay straight.",
-  "One page per photo. Crop close to the text.",
+  "One page per photo. Fill the frame with the page when you can.",
   "Dark pen on plain paper reads more clearly than pencil on lined pages.",
 ] as const;
 
@@ -75,7 +75,7 @@ const TROUBLE = [
   },
   {
     title: "Text unreadable",
-    body: "Retake with better light, crop tighter, and fix flagged words on Review. Cloud reading is stronger on handwriting; on-device is a fallback.",
+    body: "Retake with better light, or crop the page tighter, and fix flagged words on Review. Cloud reading is stronger on handwriting; on-device is a fallback.",
   },
   {
     title: "Voice missing",

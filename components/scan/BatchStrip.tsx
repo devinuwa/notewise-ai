@@ -15,7 +15,7 @@ export function BatchStrip({
   onRetake: (id: string) => void;
 }) {
   if (pages.length === 0) {
-    return <p className="text-base text-ink">No pages yet. Take a photo to start this batch.</p>;
+    return <p className="text-base text-ink">No pages yet. Add a photo, a PDF, or a Word document to start this batch.</p>;
   }
 
   return (
