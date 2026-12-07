@@ -1,12 +1,18 @@
 import { openGeminiStream, readGeminiSetup } from "@/lib/ai/adapter";
 import { HANDWRITING_TRANSCRIPTION_PROMPT } from "@/lib/ai/prompts";
+import {
+  finishReasonFromGeminiChunk,
+  isCompleteFinish,
+  textFromGeminiChunk,
+  type GeminiChunk,
+} from "@/lib/ocr/upstream";
 
 const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_BYTES = 4 * 1024 * 1024;
 const WINDOW_MS = 60_000;
 const LIMIT = 12;
 
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 // One process only. A restart, or a second server, starts the count again.
 const buckets = new Map<string, { count: number; reset: number }>();
@@ -19,9 +25,6 @@ class ImageProblem extends Error {
     this.status = status;
   }
 }
-
-type GeminiPart = { text?: string; thought?: boolean };
-type GeminiChunk = { candidates?: { content?: { parts?: GeminiPart[] } }[] };
 
 function clientIp(request: Request) {
   const forwarded = request.headers.get("x-forwarded-for");
@@ -84,14 +87,6 @@ async function readImage(request: Request) {
   throw new ImageProblem(415, "Use a JPEG, PNG, or WebP photo.");
 }
 
-function piece(payload: GeminiChunk) {
-  const parts = payload.candidates?.[0]?.content?.parts ?? [];
-  return parts
-    .filter((part) => !part.thought)
-    .map((part) => part.text ?? "")
-    .join("");
-}
-
 function sse(payload: unknown) {
   return `data: ${JSON.stringify(payload)}\n\n`;
 }
@@ -135,7 +130,10 @@ export async function POST(request: Request) {
       ],
       generationConfig: {
         temperature: 0,
-        maxOutputTokens: 2048,
+        // A full notebook page needs far more room than 2,048 tokens once the
+        // model's thinking shares the same budget; a tight cap cuts the
+        // transcription off part-way down the page.
+        maxOutputTokens: 8192,
         thinkingConfig: { thinkingLevel: "MINIMAL" },
       },
     },
@@ -160,6 +158,7 @@ export async function POST(request: Request) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let buffer = "";
+      let finishReason: string | null = null;
       try {
         while (true) {
           const { done, value } = await reader.read();
@@ -173,14 +172,27 @@ export async function POST(request: Request) {
             const data = trimmed.slice(5).trim();
             if (!data || data === "[DONE]") continue;
             try {
-              const text = piece(JSON.parse(data) as GeminiChunk);
+              const chunk = JSON.parse(data) as GeminiChunk;
+              const reason = finishReasonFromGeminiChunk(chunk);
+              if (reason) finishReason = reason;
+              const text = textFromGeminiChunk(chunk);
               if (text) controller.enqueue(encoder.encode(sse({ text })));
             } catch {
               // A broken event is skipped. The photo and any text stay out of the log.
             }
           }
         }
-        controller.enqueue(encoder.encode(sse({ done: true })));
+        // The done event is only sent when the service says it finished the
+        // page. A stream that ends early, or ends because it ran out of
+        // output room, is an error: the words received so far are a fragment
+        // and must not be saved as the page's reading.
+        if (isCompleteFinish(finishReason)) {
+          controller.enqueue(encoder.encode(sse({ done: true })));
+        } else {
+          controller.enqueue(
+            encoder.encode(sse({ error: "The handwriting service stopped before finishing this page." })),
+          );
+        }
       } catch {
         controller.enqueue(encoder.encode(sse({ error: "The handwriting service stopped." })));
       } finally {

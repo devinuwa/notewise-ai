@@ -12,6 +12,24 @@ function sameName(left: string, right: string) {
   return left.trim().toLowerCase() === right.trim().toLowerCase();
 }
 
+/**
+ * A document whose text is exactly the same content twice, back to back, is a
+ * copying accident, not a real document. Collapse it to one copy so the
+ * review screen and the library never show the words doubled.
+ */
+export function collapseDoubledText(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length < 40) return text;
+  const halves = Math.floor(trimmed.length / 2);
+  for (const split of [halves, halves + 1]) {
+    if (split < 20) continue;
+    const head = trimmed.slice(0, split).trim();
+    const tail = trimmed.slice(split).trim();
+    if (head.length >= 20 && head === tail) return head;
+  }
+  return text;
+}
+
 export async function saveScanBatch(input: {
   images: BatchImage[];
   /** Text taken straight from a Word document. It is saved ready to review, with no reading step. */
@@ -24,7 +42,9 @@ export async function saveScanBatch(input: {
   if (!subjectName || !topicName) {
     throw new Error("Choose a subject and a topic before reading the handwriting.");
   }
-  const texts = (input.texts ?? []).map((text) => text.trim()).filter((text) => text.length > 0);
+  const texts = (input.texts ?? [])
+    .map((text) => collapseDoubledText(text.trim()))
+    .filter((text) => text.length > 0);
   if (input.images.length === 0 && texts.length === 0) {
     throw new Error("Add a page before reading the handwriting.");
   }
@@ -90,7 +110,10 @@ export async function saveScanBatch(input: {
         preprocessMs: 0,
         ocrStatus: "ready",
         ocrBatchId: batchId,
-        rawOcrText: text,
+        // The document's words live in `text` only. `rawOcrText` is the
+        // reader's raw output; a Word document has no reader, and filling
+        // both fields with the document is what let screens show it twice.
+        rawOcrText: "",
         text,
         flaggedWords: [],
         ocrProvider: "docx-text",

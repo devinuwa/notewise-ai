@@ -58,6 +58,25 @@ export function dropFlag(flags: FlaggedWord[], cursor: number) {
   return flags.filter((_, index) => index !== cursor);
 }
 
+/** Every page saved from the same scan batch, in the order they were added. */
+export function batchSiblings(pages: NotePage[], page: NotePage): NotePage[] {
+  if (!page.ocrBatchId) return [page];
+  const siblings = pages
+    .filter((item) => item.ocrBatchId === page.ocrBatchId)
+    .sort((left, right) => left.createdAt - right.createdAt);
+  return siblings.length > 0 ? siblings : [page];
+}
+
+/**
+ * The next page from the same batch that still needs its review, so finishing
+ * one page leads the student to the next instead of stranding it.
+ */
+export function nextBatchPage(siblings: NotePage[], currentId: string): NotePage | null {
+  const start = siblings.findIndex((item) => item.id === currentId);
+  const ordered = [...siblings.slice(start + 1), ...siblings.slice(0, Math.max(0, start))];
+  return ordered.find((item) => item.id !== currentId && item.status !== "digitized") ?? null;
+}
+
 export async function savePageDraft(
   id: string,
   draft: { text: string; flaggedWords: FlaggedWord[]; flagsFixed: number },
@@ -82,6 +101,17 @@ export async function markPageDone(
   const db = getDb();
   const page = await db.notePages.get(id);
   if (!page) return;
+  // Completing a page that is already saved, with nothing changed, is not a
+  // second save. Reopening a finished review and pressing Done again must not
+  // store or index the page again. A real edit (different text) still saves.
+  if (
+    page.status === "digitized" &&
+    page.text === draft.text &&
+    page.flagsFixed === draft.flagsFixed &&
+    JSON.stringify(page.flaggedWords) === JSON.stringify(draft.flaggedWords)
+  ) {
+    return;
+  }
   const next: NotePage = {
     ...page,
     text: draft.text,

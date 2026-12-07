@@ -10,6 +10,7 @@ export function PlaceStep({
   subjects,
   topics,
   pageCount,
+  needsReading,
   error,
   onBack,
   onSave,
@@ -17,6 +18,8 @@ export function PlaceStep({
   subjects: Subject[];
   topics: Topic[];
   pageCount: number;
+  /** False when every page already carries its words (Word documents only). */
+  needsReading: boolean;
   error: string;
   onBack: () => void;
   onSave: (subjectName: string, topicName: string) => void;
@@ -41,9 +44,15 @@ export function PlaceStep({
     <section>
       <SectionHeading before="Where does this" highlight="belong" />
       <p className="mt-4 max-w-xl text-lg text-ink">
-        {pageCount} {pageCount === 1 ? "page" : "pages"} will be saved on this device as needing review.
-        Cloud reading sends the photo to Google AI Studio. On-device reading stays on this phone and is less
-        accurate.
+        {pageCount} {pageCount === 1 ? "page" : "pages"} will be saved on this device as needing review.{" "}
+        {needsReading ? (
+          <>
+            Cloud reading sends the photo to Google AI Studio. On-device reading stays on this phone and is less
+            accurate.
+          </>
+        ) : (
+          <>The words are already taken from your document, so no reading step is needed.</>
+        )}
       </p>
 
       <div className="mt-8">
@@ -140,7 +149,7 @@ export function PlaceStep({
       ) : null}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         <Button type="button" className="w-full sm:w-auto" disabled={!ready} onClick={() => onSave(subjectName, topicName)}>
-          Read my handwriting
+          {needsReading ? "Read my handwriting" : "Save these pages"}
         </Button>
         <Button type="button" variant="secondary" className="w-full sm:w-auto" onClick={onBack}>
           Back to pages

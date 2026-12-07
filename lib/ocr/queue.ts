@@ -2,6 +2,7 @@ import { getDb, type NotePage, type OcrMode } from "@/lib/db";
 import { isDemoId } from "@/lib/demo";
 import { sha256Hex } from "@/lib/ocr/hash";
 import { parseTranscription } from "@/lib/ocr/parse";
+import { readingProblem } from "@/lib/ocr/quality";
 import { readCloudStream, readOnDevice } from "@/lib/ocr/index";
 import { makeOcrJpeg } from "@/lib/scan/prepare-image";
 
@@ -155,6 +156,7 @@ async function remember(
   reading: { raw: string; text: string; flags: NotePage["flaggedWords"]; provider: string; hash: string },
   timing: { preprocessMs: number; uploadMs: number; totalMs: number },
   ocrBlob: Blob,
+  problem: string | null,
 ) {
   await flush(page.id);
   const next = { ...page };
@@ -172,25 +174,54 @@ async function remember(
     preprocessMs: timing.preprocessMs,
     uploadMs: timing.uploadMs,
     ocrMs: timing.totalMs,
+    // A suspicious reading keeps a warning the review screen shows, instead
+    // of being presented as a clean, finished reading.
+    ...(problem ? { ocrError: problem } : {}),
   });
-  await getDb().ocrCache.put({
-    hash: reading.hash,
-    rawOcrText: reading.raw,
-    text: reading.text,
-    flaggedWords: reading.flags,
-    provider: reading.provider,
-  });
+  // A suspicious reading is never cached. Caching it would hand the same
+  // fragment back on every retry and make the short result permanent.
+  if (!problem) {
+    await getDb().ocrCache.put({
+      hash: reading.hash,
+      rawOcrText: reading.raw,
+      text: reading.text,
+      flaggedWords: reading.flags,
+      provider: reading.provider,
+    });
+  }
   logTiming({ pageId: page.id, preprocessMs: timing.preprocessMs, uploadMs: timing.uploadMs, totalMs: timing.totalMs });
+}
+
+/**
+ * Store a finished reading, after a last sanity check. An empty reading is a
+ * failed reading, not a blank page: throwing sends the page to the error
+ * state, where the student can retry. A suspiciously short reading is stored
+ * with its warning rather than as a clean result.
+ */
+async function settle(
+  page: NotePage,
+  reading: { raw: string; text: string; flags: NotePage["flaggedWords"]; provider: string; hash: string },
+  timing: { preprocessMs: number; uploadMs: number; totalMs: number },
+  ocrBlob: Blob,
+) {
+  if (!reading.text.trim()) throw new Error("The reading came back empty.");
+  await remember(page, reading, timing, ocrBlob, readingProblem(reading.text));
 }
 
 async function readClaimed(page: NotePage, mode: OcrMode, started: number) {
   const prepared = await smallImage(page);
   const hash = await sha256Hex(prepared.blob);
   const cached = await getDb().ocrCache.get(hash);
-  const reusable = cached && (mode !== "cloud" || cached.provider === "gemini");
+  // A cached fragment is not reusable. Older versions could cache a reading
+  // that was cut short; ignoring it here lets the page be read afresh.
+  const reusable =
+    cached &&
+    (mode !== "cloud" || cached.provider === "gemini") &&
+    cached.text.trim().length > 0 &&
+    !readingProblem(cached.text);
   if (cached && reusable) {
     const totalMs = prepared.preprocessMs + Math.round(performance.now() - started);
-    await remember(
+    await settle(
       page,
       { raw: cached.rawOcrText, text: cached.text, flags: cached.flaggedWords, provider: cached.provider, hash },
       { preprocessMs: prepared.preprocessMs, uploadMs: 0, totalMs },
@@ -203,7 +234,7 @@ async function readClaimed(page: NotePage, mode: OcrMode, started: number) {
   if (mode === "on-device" || offline) {
     const run = await readOnDevice(prepared.blob, mode === "cloud");
     const totalMs = prepared.preprocessMs + Math.round(performance.now() - started);
-    await remember(
+    await settle(
       page,
       {
         raw: run.rawOcrText,
@@ -230,7 +261,7 @@ async function readClaimed(page: NotePage, mode: OcrMode, started: number) {
     const run = await readOnDevice(prepared.blob, true);
     const uploadMs = Math.round(performance.now() - uploadStarted);
     const totalMs = prepared.preprocessMs + Math.round(performance.now() - started);
-    await remember(
+    await settle(
       page,
       {
         raw: run.rawOcrText,
@@ -248,7 +279,7 @@ async function readClaimed(page: NotePage, mode: OcrMode, started: number) {
   const parsed = parseTranscription(raw);
   const uploadMs = Math.round(performance.now() - uploadStarted);
   const totalMs = prepared.preprocessMs + Math.round(performance.now() - started);
-  await remember(
+  await settle(
     page,
     { raw, text: parsed.text, flags: parsed.flaggedWords, provider: "gemini", hash },
     { preprocessMs: prepared.preprocessMs, uploadMs, totalMs },

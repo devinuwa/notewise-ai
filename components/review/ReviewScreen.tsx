@@ -11,7 +11,16 @@ import { getDb, type NotePage, type Subject, type Topic } from "@/lib/db";
 import type { FlaggedWord } from "@/lib/ocr/types";
 import { kickOcrQueue } from "@/lib/ocr/queue";
 import { setSessionBusy } from "@/lib/pwa/session-busy";
-import { asFlags, dropFlag, markPageDone, replaceFlag, savePageDraft, sentenceParts } from "@/lib/review";
+import {
+  asFlags,
+  batchSiblings,
+  dropFlag,
+  markPageDone,
+  nextBatchPage,
+  replaceFlag,
+  savePageDraft,
+  sentenceParts,
+} from "@/lib/review";
 import { isNotebookError, useNotebook } from "@/lib/use-notebook";
 
 type Mode = "flags" | "text";
@@ -51,24 +60,81 @@ export function ReviewScreen({ pageId }: { pageId: string }) {
 
   const subject = notebook.subjects.find((item) => item.id === page.subjectId);
   const topic = notebook.topics.find((item) => item.id === page.topicId);
+  const siblings = batchSiblings(notebook.pages, page);
+  const batchNav = siblings.length > 1 ? <BatchNav siblings={siblings} currentId={page.id} /> : null;
   if (page.ocrStatus === "queued" || page.ocrStatus === "reading" || page.ocrStatus === "error") {
-    return <ReadProgress page={page} subject={subject} topic={topic} />;
+    return (
+      <>
+        {batchNav}
+        <ReadProgress page={page} subject={subject} topic={topic} />
+      </>
+    );
   }
+  const next = nextBatchPage(siblings, page.id);
   return (
-    <CorrectionEditor
-      key={`${page.id}-ready`}
-      page={page}
-      kicker={`${subject?.name ?? "Note"}${topic ? ` · ${topic.name}` : ""}`}
-      doneLabel="Done, save to library"
-      doneCaption="Saved to your library"
-      doneHref={`/library/${page.subjectId}/${page.topicId}/${page.id}`}
-      doneLinkLabel="See it in the library"
-      backLabel="Back to the library"
-      backHref="/library"
-      showIndexHint
-      saveDraft={(draft) => savePageDraft(page.id, draft)}
-      markDone={(draft) => markPageDone(page.id, draft)}
-    />
+    <>
+      {batchNav}
+      <CorrectionEditor
+        key={`${page.id}-ready`}
+        page={page}
+        kicker={`${subject?.name ?? "Note"}${topic ? ` · ${topic.name}` : ""}`}
+        doneLabel="Done, save to library"
+        doneCaption="Saved to your library"
+        doneHref={next ? `/review/${next.id}` : `/library/${page.subjectId}/${page.topicId}/${page.id}`}
+        doneLinkLabel={next ? "Next page from this scan" : "See it in the library"}
+        backLabel="Back to the library"
+        backHref="/library"
+        showIndexHint
+        notice={page.ocrError || undefined}
+        saveDraft={(draft) => savePageDraft(page.id, draft)}
+        markDone={(draft) => markPageDone(page.id, draft)}
+      />
+    </>
+  );
+}
+
+/**
+ * Every page from one scan, with a way to reach each one's review. A batch
+ * used to open only its first page; the rest had no path here at all.
+ */
+function BatchNav({ siblings, currentId }: { siblings: NotePage[]; currentId: string }) {
+  const current = siblings.findIndex((item) => item.id === currentId);
+  return (
+    <nav aria-label="Pages from this scan" className="mx-auto w-full max-w-[1100px] px-4 pt-6 sm:px-6">
+      <p className="nw-mono text-[12px] text-muted">
+        Page {current + 1} of {siblings.length} from this scan
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {siblings.map((item, index) => {
+          const state =
+            item.status === "digitized"
+              ? "Saved"
+              : item.ocrStatus === "error"
+                ? "Could not read"
+                : item.ocrStatus === "queued" || item.ocrStatus === "reading"
+                  ? "Reading"
+                  : "Check it";
+          const label = `Page ${index + 1} · ${state}`;
+          return item.id === currentId ? (
+            <span
+              key={item.id}
+              aria-current="page"
+              className="nw-mono border-2 border-ink bg-yellow px-2 py-2 text-[11px] leading-tight text-ink"
+            >
+              {label}
+            </span>
+          ) : (
+            <a
+              key={item.id}
+              href={`/review/${item.id}`}
+              className="nw-mono border-2 border-ink bg-paper px-2 py-2 text-[11px] leading-tight text-ink"
+            >
+              {label}
+            </a>
+          );
+        })}
+      </div>
+    </nav>
   );
 }
 

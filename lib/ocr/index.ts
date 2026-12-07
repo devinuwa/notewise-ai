@@ -43,7 +43,16 @@ function eventOf(line: string) {
   return null;
 }
 
-async function consume(response: Response, onText: (full: string) => void) {
+/**
+ * Read the reading service's event stream to the end.
+ *
+ * The stream only counts as finished when the service sends its explicit
+ * done event. If the connection simply ends first — the platform cut it, or
+ * the service stopped early — whatever text arrived is a fragment, and it
+ * must never be stored as the page's reading. Throwing here sends the caller
+ * into its retry / on-device path instead.
+ */
+export async function consumeOcrStream(response: Response, onText: (full: string) => void) {
   if (!response.body) throw new CloudReadError(true);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -75,7 +84,7 @@ async function consume(response: Response, onText: (full: string) => void) {
     }
   }
 
-  if (!done && !full) throw new CloudReadError(true);
+  if (!done) throw new CloudReadError(true);
   return full;
 }
 
@@ -94,7 +103,7 @@ async function once(blob: Blob, onText: (full: string) => void) {
     const retry = payload?.code !== "not_configured" && (response.status === 429 || response.status >= 500);
     throw new CloudReadError(retry, retryAfter);
   }
-  return consume(response, onText);
+  return consumeOcrStream(response, onText);
 }
 
 export async function readCloudStream(blob: Blob, onText: (full: string) => void) {

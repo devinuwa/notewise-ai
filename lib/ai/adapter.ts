@@ -28,8 +28,16 @@ const FALLBACK_STATUSES = new Set([400, 404, 429, 500, 503]);
 /** One attempt never waits longer than this, so a hung model cannot eat the whole request budget. */
 const ATTEMPT_TIMEOUT_MS = 20_000;
 
-function attemptSignal(signal: AbortSignal | undefined, budgetMs?: number): AbortSignal {
-  const cap = budgetMs === undefined ? ATTEMPT_TIMEOUT_MS : Math.max(1, Math.min(ATTEMPT_TIMEOUT_MS, budgetMs));
+/**
+ * A streamed reply keeps the attempt's signal attached while its body is
+ * still arriving, so the short cap above would cut a slow-reading page off
+ * mid-stream. Streamed attempts get a longer cap; the caller's own deadline
+ * still applies on top of it when one is passed.
+ */
+const STREAM_ATTEMPT_TIMEOUT_MS = 55_000;
+
+function attemptSignal(signal: AbortSignal | undefined, budgetMs?: number, limitMs = ATTEMPT_TIMEOUT_MS): AbortSignal {
+  const cap = budgetMs === undefined ? limitMs : Math.max(1, Math.min(limitMs, budgetMs));
   const timeout = AbortSignal.timeout(cap);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
@@ -62,6 +70,7 @@ async function callGemini(
   // the function's limit, the platform would cut the connection, and the
   // student would see a raw "Failed to fetch" instead of an answer or a
   // proper error.
+  const streaming = method.startsWith("streamGenerateContent");
   const startedAt = Date.now();
   const remaining = () => (deadlineMs === undefined ? undefined : deadlineMs - (Date.now() - startedAt));
   let last: Response | null = null;
@@ -83,7 +92,7 @@ async function callGemini(
               "x-goog-api-key": setup.apiKey,
             },
             body: JSON.stringify(payload),
-            signal: attemptSignal(signal, budget),
+            signal: attemptSignal(signal, budget, streaming ? STREAM_ATTEMPT_TIMEOUT_MS : ATTEMPT_TIMEOUT_MS),
           },
         );
       } catch (caught) {

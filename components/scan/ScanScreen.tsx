@@ -509,6 +509,7 @@ export function ScanScreen() {
             subjects={subjects}
             topics={topics}
             pageCount={pages.length + docPages.length}
+            needsReading={pages.length > 0}
             error={saveError}
             onBack={() => setStep("capture")}
             onSave={(subjectName, topicName) => void readHandwriting(subjectName, topicName)}
