@@ -2,7 +2,7 @@ import { getDb, type NotePage, type OcrMode } from "@/lib/db";
 import { isDemoId } from "@/lib/demo";
 import { sha256Hex } from "@/lib/ocr/hash";
 import { parseTranscription } from "@/lib/ocr/parse";
-import { readingProblem } from "@/lib/ocr/quality";
+import { cacheKeyFor, isReusableCacheEntry, readingProblem, storedPageWarning } from "@/lib/ocr/quality";
 import { readCloudStream, readOnDevice } from "@/lib/ocr/index";
 import { makeOcrJpeg } from "@/lib/scan/prepare-image";
 
@@ -60,8 +60,17 @@ function logTiming(row: { pageId: string; preprocessMs: number; uploadMs: number
 export async function recoverInterrupted() {
   const pages = await getDb().notePages.toArray();
   for (const page of pages) {
-    if (page.ocrStatus === "reading" && !inFlight.has(page.id) && !isDemoId(page.id)) {
+    if (isDemoId(page.id)) continue;
+    if (page.ocrStatus === "reading" && !inFlight.has(page.id)) {
       await getDb().notePages.update(page.id, { ocrStatus: "queued" });
+      continue;
+    }
+    // A page saved by the broken build can hold a cut-off reading with no
+    // warning on it. Give it the warning a fresh suspicious reading gets,
+    // so it is not presented as a clean, finished page.
+    const warning = storedPageWarning(page);
+    if (warning) {
+      await getDb().notePages.update(page.id, { ocrError: warning });
     }
   }
 }
@@ -182,7 +191,7 @@ async function remember(
   // fragment back on every retry and make the short result permanent.
   if (!problem) {
     await getDb().ocrCache.put({
-      hash: reading.hash,
+      hash: cacheKeyFor(reading.hash),
       rawOcrText: reading.raw,
       text: reading.text,
       flaggedWords: reading.flags,
@@ -211,15 +220,11 @@ async function settle(
 async function readClaimed(page: NotePage, mode: OcrMode, started: number) {
   const prepared = await smallImage(page);
   const hash = await sha256Hex(prepared.blob);
-  const cached = await getDb().ocrCache.get(hash);
-  // A cached fragment is not reusable. Older versions could cache a reading
-  // that was cut short; ignoring it here lets the page be read afresh.
-  const reusable =
-    cached &&
-    (mode !== "cloud" || cached.provider === "gemini") &&
-    cached.text.trim().length > 0 &&
-    !readingProblem(cached.text);
-  if (cached && reusable) {
+  // Entries written before the reading fix sit under the bare hash; the
+  // versioned key never reaches them, and the reuse check below still
+  // refuses anything that looks cut short.
+  const cached = await getDb().ocrCache.get(cacheKeyFor(hash));
+  if (cached && isReusableCacheEntry(cached, mode)) {
     const totalMs = prepared.preprocessMs + Math.round(performance.now() - started);
     await settle(
       page,

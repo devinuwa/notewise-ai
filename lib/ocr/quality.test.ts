@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { readingProblem, SHORT_READING_WARNING } from "@/lib/ocr/quality";
+import {
+  cacheKeyFor,
+  isReusableCacheEntry,
+  readingProblem,
+  SHORT_READING_WARNING,
+  storedPageWarning,
+} from "@/lib/ocr/quality";
+
+const FRAGMENT = "Biology Notes - Photosynthesis\n\nPhotos";
+const FULL_PAGE =
+  "Photosynthesis is the process by which green plants make their own food. " +
+  "It takes place in the chloroplasts of plant cells, using a green pigment called chlorophyll. " +
+  "The raw materials are carbon dioxide from the air and water from the soil. " +
+  "In the presence of sunlight, these are converted into glucose and oxygen.";
 
 test("the fragment from the live test is flagged as too short", () => {
   // Exactly what the broken build saved as a finished page 1 reading.
@@ -21,12 +34,46 @@ test("a short reading that stops mid-thought is flagged", () => {
 });
 
 test("a full page of notes passes", () => {
-  const page =
-    "Photosynthesis is the process by which green plants make their own food. " +
-    "It takes place in the chloroplasts of plant cells, using a green pigment called chlorophyll. " +
-    "The raw materials are carbon dioxide from the air and water from the soil. " +
-    "In the presence of sunlight, these are converted into glucose and oxygen.";
-  assert.equal(readingProblem(page), null);
+  assert.equal(readingProblem(FULL_PAGE), null);
+});
+
+test("cache keys carry the format version, so pre-fix entries are unreachable", () => {
+  const hash = "abc123";
+  assert.notEqual(cacheKeyFor(hash), hash);
+  assert.equal(cacheKeyFor(hash), cacheKeyFor(hash));
+  assert.notEqual(cacheKeyFor("one"), cacheKeyFor("two"));
+});
+
+test("a cached fragment is never reused, in either reading mode", () => {
+  const entry = { text: FRAGMENT, provider: "gemini" };
+  assert.equal(isReusableCacheEntry(entry, "cloud"), false);
+  assert.equal(isReusableCacheEntry(entry, "on-device"), false);
+});
+
+test("a cached full page is reused, and provider rules still hold", () => {
+  assert.equal(isReusableCacheEntry({ text: FULL_PAGE, provider: "gemini" }, "cloud"), true);
+  assert.equal(isReusableCacheEntry({ text: FULL_PAGE, provider: "tesseract" }, "on-device"), true);
+  // A device reading must not stand in for a cloud reading.
+  assert.equal(isReusableCacheEntry({ text: FULL_PAGE, provider: "tesseract" }, "cloud"), false);
+  assert.equal(isReusableCacheEntry({ text: "   ", provider: "gemini" }, "cloud"), false);
+  assert.equal(isReusableCacheEntry(undefined, "cloud"), false);
+});
+
+test("a page stored by the broken build, fragment and all, earns the warning", () => {
+  // Exactly the re-test page 1: read long ago, marked ready, no warning on it.
+  assert.equal(storedPageWarning({ ocrStatus: "ready", text: FRAGMENT }), SHORT_READING_WARNING);
+});
+
+test("stored pages that need no warning are left alone", () => {
+  // A whole page.
+  assert.equal(storedPageWarning({ ocrStatus: "ready", text: FULL_PAGE }), null);
+  // Already carrying a message (a real error, or the warning itself).
+  assert.equal(storedPageWarning({ ocrStatus: "ready", ocrError: SHORT_READING_WARNING, text: FRAGMENT }), null);
+  assert.equal(storedPageWarning({ ocrStatus: "ready", ocrError: "This page could not be read.", text: "" }), null);
+  // Not a finished reading yet.
+  assert.equal(storedPageWarning({ ocrStatus: "queued", text: "" }), null);
+  assert.equal(storedPageWarning({ ocrStatus: "reading", text: "" }), null);
+  assert.equal(storedPageWarning({ ocrStatus: "error", text: "" }), null);
 });
 
 test("a long page that continues on the next page is not flagged for missing punctuation", () => {

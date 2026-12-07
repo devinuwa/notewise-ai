@@ -73,6 +73,10 @@ export function ScanScreen() {
   const [cropQueue, setCropQueue] = useState<CropQueue>({ active: null, pending: [] });
   const [cameraOpen, setCameraOpen] = useState(false);
   const [step, setStep] = useState<Step>("capture");
+  // The batch size as it was when the place step opened. Saving clears the
+  // batch before the next screen arrives, and the place step must not
+  // re-render with the cleared count and announce "0 pages will be saved".
+  const [placeCount, setPlaceCount] = useState(0);
   const [notice, setNotice] = useState("");
   const [saveError, setSaveError] = useState("");
   const [place, setPlace] = useState<{ subject: string; topic: string } | null>(null);
@@ -489,7 +493,10 @@ export function ScanScreen() {
               type="button"
               className="w-full sm:w-auto"
               disabled={pages.length === 0 && docPages.length === 0}
-              onClick={() => setStep("place")}
+              onClick={() => {
+                setPlaceCount(pages.length + docPages.length);
+                setStep("place");
+              }}
             >
               Where does this belong?
             </Button>
@@ -508,7 +515,7 @@ export function ScanScreen() {
           <PlaceStep
             subjects={subjects}
             topics={topics}
-            pageCount={pages.length + docPages.length}
+            pageCount={placeCount}
             needsReading={pages.length > 0}
             error={saveError}
             onBack={() => setStep("capture")}

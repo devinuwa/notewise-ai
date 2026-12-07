@@ -26,3 +26,48 @@ export function readingProblem(text: string): string | null {
   if (trimmed.length < CUT_OFF_CHARS && !ENDING_PUNCTUATION.test(trimmed)) return SHORT_READING_WARNING;
   return null;
 }
+
+/**
+ * The reading cache is keyed by image hash, but entries written by the
+ * broken build — which accepted cut-off streams as finished readings — sit
+ * under the bare hash. Some of those fragments are long enough, and end
+ * neatly enough, that no text check can spot them. Prefixing the key with a
+ * format version makes every entry from before the fix unreachable, so each
+ * page is read once more by the fixed reader and only then cached again.
+ * Bump the version if the reading pipeline ever changes this way again.
+ */
+const CACHE_KEY_VERSION = "v2";
+
+export function cacheKeyFor(hash: string): string {
+  return `${CACHE_KEY_VERSION}:${hash}`;
+}
+
+/**
+ * Whether a cached reading may stand in for reading the page again. The
+ * text check is the second line of defence: cacheKeyFor already keeps out
+ * everything written before the fix, and this keeps out anything that still
+ * looks cut short, whichever build wrote it.
+ */
+export function isReusableCacheEntry(
+  entry: { text: string; provider: string } | undefined,
+  mode: "cloud" | "on-device",
+): boolean {
+  if (!entry) return false;
+  if (mode === "cloud" && entry.provider !== "gemini") return false;
+  if (!entry.text.trim()) return false;
+  return !readingProblem(entry.text);
+}
+
+/**
+ * The warning a page already saved on this device should carry, or null.
+ * Pages read by the broken build were stored with their fragment and no
+ * warning at all, and nothing looked at them again — they simply sat in the
+ * library as finished pages. Checking stored pages when the app opens gives
+ * those pages the same warning a fresh suspicious reading gets, so the
+ * student can see the page may be incomplete and read it again.
+ */
+export function storedPageWarning(page: { ocrStatus?: string; ocrError?: string; text: string }): string | null {
+  if (page.ocrStatus !== "ready") return null;
+  if (page.ocrError) return null;
+  return readingProblem(page.text);
+}
