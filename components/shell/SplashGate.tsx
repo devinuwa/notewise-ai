@@ -41,28 +41,40 @@ function Shell({ children }: { children: React.ReactNode }) {
   const profileKnown = profile !== undefined;
   const starting = pathname === "/" && searchParams.get("start") === "1";
 
+  // The splash used to hold for a fixed 600ms and clear at 1160ms whether
+  // the app was ready or not. It now leaves as soon as the shell's own
+  // readiness signal — the saved profile read, which is what decides the
+  // chrome below — has resolved. There is no minimum hold: the only time
+  // the splash spends after readiness is the exit fade itself (320ms, or
+  // 200ms with reduced motion). A failsafe keeps a stalled storage read
+  // from trapping anyone behind the splash.
   useEffect(() => {
+    if (phase !== "splash") return;
+    // 0ms once the profile read has resolved — the timer only keeps the
+    // state change out of the effect body; it is not a designed hold.
+    const exitAt = window.setTimeout(() => setPhase("exit"), profileKnown ? 0 : 1500);
+    return () => window.clearTimeout(exitAt);
+  }, [phase, profileKnown]);
+
+  useEffect(() => {
+    if (phase !== "exit") return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const exitAt = window.setTimeout(() => setPhase("exit"), 600);
-    const doneAt = window.setTimeout(() => setPhase("done"), reduce ? 860 : 1160);
-    return () => {
-      window.clearTimeout(exitAt);
-      window.clearTimeout(doneAt);
-    };
-  }, []);
+    const doneAt = window.setTimeout(() => setPhase("done"), reduce ? 200 : 320);
+    return () => window.clearTimeout(doneAt);
+  }, [phase]);
 
   const live = pathname === "/tutor/live";
   const marketing =
     MARKETING_PATHS.has(pathname) ||
     (pathname === "/" && profileKnown && !hasProfile) ||
     (pathname === "/" && starting && !hasProfile);
-  const hideAppChrome = live || pathname === "/cleared" || marketing || phase !== "done";
+  const hideAppChrome = live || pathname === "/cleared" || marketing || phase === "splash";
   const hideNav = hideAppChrome;
   const pad = hideNav ? "min-h-dvh" : "shell-pad min-h-dvh";
   const withPlayer = !live && !marketing && listen.cues.length > 0 ? `${pad} has-listen` : pad;
 
   return (
-    <SplashContext.Provider value={phase === "done"}>
+    <SplashContext.Provider value={phase !== "splash"}>
       <OcrRunner />
       {hideAppChrome ? null : <Header />}
       <div id={marketing ? undefined : "content"} className={withPlayer}>

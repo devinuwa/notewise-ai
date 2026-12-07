@@ -296,7 +296,7 @@ dialog.nw-dialog::backdrop {
 }
 
 .splash.is-leaving {
-  animation: splash-fade 320ms ease 220ms forwards;
+  animation: splash-fade 320ms ease forwards;
   pointer-events: none;
 }
 

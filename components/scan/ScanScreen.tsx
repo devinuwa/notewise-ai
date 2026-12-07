@@ -1,13 +1,12 @@
 "use client";
 
 import { useRef, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { PixelLoader } from "@/components/ui/PixelLoader";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { BatchStrip } from "@/components/scan/BatchStrip";
-import { CropEditor } from "@/components/scan/CropEditor";
-import { LiveCamera } from "@/components/scan/LiveCamera";
 import { PlaceStep } from "@/components/scan/PlaceStep";
 import { PAGE_LIMIT, type CropJob, type DraftPage } from "@/components/scan/types";
 import { useLiveCameraAvailable } from "@/components/scan/useLiveCameraAvailable";
@@ -24,6 +23,12 @@ import { saveReadingChoice } from "@/lib/notebook";
 import { OFFLINE_CLOUD_OCR, onlineServerSnapshot, onlineSnapshot, subscribeOnline } from "@/lib/offline";
 import { kickOcrQueue, requeuePageForReading } from "@/lib/ocr/queue";
 import { saveScanBatch } from "@/lib/scan/save-batch";
+
+// The live camera and the crop editor (which carries react-easy-crop)
+// only appear after the student chooses to scan live or to crop a page,
+// so they load on demand instead of in the scan route's first-load bundle.
+const LiveCamera = dynamic(() => import("@/components/scan/LiveCamera").then((mod) => mod.LiveCamera));
+const CropEditor = dynamic(() => import("@/components/scan/CropEditor").then((mod) => mod.CropEditor));
 
 type Step = "capture" | "place" | "consent";
 

@@ -2,11 +2,25 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect } from "react";
-import { HomeScreen } from "@/components/home/HomeScreen";
+import dynamic from "next/dynamic";
 import { LandingPage } from "@/components/landing/LandingPage";
 import { useSplashDone } from "@/components/shell/SplashGate";
 import { PixelLoader } from "@/components/ui/PixelLoader";
 import { isNotebookError, useNotebook, useTitleCaseStoredName } from "@/lib/use-notebook";
+
+// HomeScreen (and the motion library its sections use) is only rendered
+// once the notebook snapshot has resolved and a name exists — never for
+// the landing page a first-time visitor actually paints. Loading it on
+// demand keeps that whole tree out of the first-load bundle for "/".
+// The gate below already covers the wait with its own loader; this
+// fallback is the same screen, shown if the chunk is still in flight.
+const HomeScreen = dynamic(() => import("@/components/home/HomeScreen").then((mod) => mod.HomeScreen), {
+  loading: () => (
+    <main className="grid min-h-dvh place-items-center bg-green-600" aria-busy="true">
+      <PixelLoader caption="Opening NoteWise…" />
+    </main>
+  ),
+});
 
 /**
  * "/" shows the marketing landing until a name is saved, then My NoteWise.

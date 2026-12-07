@@ -1,8 +1,8 @@
 "use client";
 
 import { Suspense, useState, useSyncExternalStore, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { ExamMode } from "@/components/exam/ExamMode";
-import { QuizPlay } from "@/components/practice/QuizPlay";
 import { Button } from "@/components/ui/Button";
 import { PixelLoader } from "@/components/ui/PixelLoader";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateBlock";
@@ -23,6 +23,10 @@ import {
 } from "@/lib/practice/check";
 import { notesForQuiz } from "@/lib/practice/gather";
 import { buildAttempt, buildQuiz, saveAttempt, saveQuiz } from "@/lib/practice/store";
+
+// The quiz player only appears once a quiz has been made and started,
+// so it loads on demand instead of in the practice route's first bundle.
+const QuizPlay = dynamic(() => import("@/components/practice/QuizPlay").then((mod) => mod.QuizPlay));
 
 type Phase = "setup" | "loading" | "play" | "score";
 
